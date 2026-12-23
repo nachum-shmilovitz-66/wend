@@ -1,4 +1,4 @@
-// Settings (Windows): the stand-in for the macOS build's UserDefaults — a handful of flags
+// Settings (Windows): the stand-in for the macOS build's UserDefaults — a handful of values
 // under HKCU\Software\Wend. The registry rather than a file so the settings survive the app
 // being moved or reinstalled, and so there is no path to get wrong before the log exists.
 
@@ -18,6 +18,22 @@ enum Settings {
         }
         guard status == 0 else { return fallback }
         return value != 0
+    }
+
+    static func string(_ name: String) -> String? {
+        registryString(root: hkeyCurrentUser, subkey: subkey, name: name)
+    }
+
+    static func setString(_ name: String, _ newValue: String) {
+        // REG_SZ counts bytes, the terminator included.
+        let bytes = DWORD((newValue.utf16.count + 1) * MemoryLayout<WCHAR>.size)
+        _ = withWide(subkey) { key in
+            withWide(name) { valueName in
+                withWide(newValue) { value in
+                    RegSetKeyValueW(hkeyCurrentUser, key, valueName, DWORD(REG_SZ), value, bytes)
+                }
+            }
+        }
     }
 
     static func setBool(_ name: String, _ newValue: Bool) {

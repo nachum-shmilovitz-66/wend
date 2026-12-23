@@ -10,6 +10,16 @@ A selection can be wrong both ways at once: `akuo יקךךם` becomes `שלום 
 Release history is in [CHANGELOG.md](CHANGELOG.md); downloads are on the
 [Releases page](https://github.com/nachum-shmilovitz-66/wend/releases).
 
+## Updates and network use
+
+Wend looks for a new version at start and once a day, and tells you when there is one. Turn that
+off with **Check for Updates Automatically**; **Check for Updates…** checks whenever you like.
+Nothing is downloaded or installed until you do it yourself.
+
+Those checks are the only network requests Wend makes. Each one reads this repository's public
+release list from GitHub, which sees your IP address and Wend's version, as with any download.
+Nothing you type or select is ever sent.
+
 ## How it works
 
 One Core, two platform layers. Everything that decides *what* the text should become is
@@ -22,6 +32,7 @@ shared; everything that touches the OS is written twice, once per platform.
   - `MixedDirections` — convert each part of a selection that is wrong both ways.
   - `LostCapitals` — put back capitals the source layout can't type (Shift+S on Hebrew).
   - `WordValidator` — protocol; "is this a real word in language X?".
+  - `UpdateCheck` / `UpdateSchedule` — which release is newest for this platform, and when to look.
 - **`Wend`** (macOS app)
   - `InputSourceProvider` — reads installed layouts via TIS + `UCKeyTranslate`.
   - `SpellWordValidator` — `NSSpellChecker`-backed `WordValidator`.
@@ -31,6 +42,7 @@ shared; everything that touches the OS is written twice, once per platform.
   - `PermissionsManager` — Accessibility prompt.
   - `AppDelegate` — menu-bar UI (Fix Selection, Switch Layout After Fix, Launch at Login,
     About) and first-run Launch-at-Login via `SMAppService`.
+  - `UpdateChecker` / `UpdateNoticePanel` — the update check (`URLSession`) and its notice.
   - `Log` — file logger at `~/Library/Logs/Wend.log` for support/diagnosis.
 - **`WendWin`** (Windows app) — the same pieces against Win32:
   - `InputSourceProvider` — `GetKeyboardLayoutList` + `ToUnicodeEx`, keyed by **scan code**
@@ -42,6 +54,7 @@ shared; everything that touches the OS is written twice, once per platform.
   - `InputSourceSwitcher` — `WM_INPUTLANGCHANGEREQUEST` to the foreground window.
   - `LaunchAtLogin` — the `HKCU\…\Run` value, the counterpart of `SMAppService`.
   - `App` — tray icon, menu, and the hidden window the hook and clipboard hang off.
+  - `UpdateChecker` — the update check, over WinHTTP via the `CWinHTTP` C shim.
   - `Log` — file logger at `%LOCALAPPDATA%\Wend\Wend.log`.
 
 The manifest picks the app by host OS, so each platform builds only its own layer.
@@ -65,8 +78,8 @@ swift run Wend
 ```
 
 A keyboard icon appears in the **notification area**, with a menu of **Fix Selection**,
-**Switch Layout After Fix**, **Launch at Login**, **Enable Diagnostic Logging**, **Send
-Feedback…**, **About Wend** and **Quit**. Select wrong-layout text in any app and
+**Switch Layout After Fix**, **Launch at Login**, **Check for Updates Automatically**, **Enable
+Diagnostic Logging**, **Report a Problem…**, **About Wend**, **Check for Updates…** and **Quit**. Select wrong-layout text in any app and
 **double-tap Shift**. Launching Wend a second time doesn't start a second copy — it asks the
 one already running to re-assert its tray icon, for when it's buried in the overflow area.
 
@@ -200,7 +213,8 @@ Security ▸ Accessibility) — required to simulate ⌘C/⌘V and watch for the
 select wrong-layout text in any app and **double-tap Shift**. A keyboard icon appears in the
 menu bar showing the live **Accessibility status** (granted / not granted) and a menu of:
 **Fix Selection** (same as double-Shift), **Switch Layout After Fix**, **Launch at Login**,
-**Open Accessibility Settings…**, **Send Feedback…**, and **About Wend**.
+**Check for Updates Automatically**, **Open Accessibility Settings…**, **Report a Problem…**,
+**About Wend**, and **Check for Updates…**.
 
 Relaunching Wend (for example double-clicking it in `/Applications`), or whenever the menu-bar
 icon is hidden by menu-bar overflow or the notch, opens a small **control-panel window** that

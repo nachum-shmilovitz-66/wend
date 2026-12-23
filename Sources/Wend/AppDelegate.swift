@@ -17,12 +17,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var loggingItem: NSMenuItem!
     private var axStatusItem: NSMenuItem!
     private var updateItem: NSMenuItem!
-    private let updates = UpdateChecker()
+    private var automaticUpdatesItem: NSMenuItem!
+    private var availableItem: NSMenuItem!
+    private var availableSeparator: NSMenuItem!
+    private let updates = UpdateChecker(current: AppDelegate.shortVersion)
     private let launchedAt = Date()
 
     /// Shown on reopen (relaunch while already running) and from the menu. Closures keep the
     /// permission / login-item logic here in AppDelegate as the single source of truth.
+    private var settingsWindowExists = false
     private lazy var settingsWindow: SettingsWindowController = {
+        settingsWindowExists = true
         let wc = SettingsWindowController()
         wc.isTrusted = { [weak self] in self?.permissions.isTrusted() ?? false }
         wc.isSwitchAfterFix = { [weak self] in self?.controller.switchInputSourceAfterFix ?? false }
@@ -33,6 +38,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wc.onOpenAccessibility = { [weak self] in self?.permissions.openAccessibilitySettings() }
         wc.onAbout = { [weak self] in self?.showAbout() }
         wc.onCheckForUpdates = { [weak self] in self?.checkForUpdates() }
+        wc.isAutomaticUpdates = { [weak self] in self?.updates.isAutomatic ?? false }
+        wc.onToggleAutomaticUpdates = { [weak self] in self?.toggleAutomaticUpdates() }
+        wc.updateSummary = { [weak self] in self?.updates.summary ?? "" }
+        wc.availableVersion = { [weak self] in self?.updates.available?.version.description }
+        wc.onOpenAvailable = { [weak self] in self?.openAvailableRelease() }
         wc.onQuit = { [weak self] in self?.quit() }
         wc.onFeedback = { [weak self] in self?.openReport() }
         return wc
@@ -68,6 +78,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !permissions.isTrusted() {
             permissions.requestTrust()   // pops the system Accessibility prompt on first launch
         }
+
+        updates.onChange = { [weak self] in self?.refreshUpdates() }
+        updates.start()
     }
 
     /// Wend is an accessory app, so relaunching it (e.g. double-clicking it in /Applications
@@ -113,6 +126,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.autoenablesItems = false   // we set isEnabled on the status row ourselves
 
+        // Hidden until a check finds a newer version. First, so it can't be missed.
+        availableItem = NSMenuItem(title: "", action: #selector(openAvailableRelease), keyEquivalent: "")
+        availableItem.target = self
+        availableItem.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil)
+        menu.addItem(availableItem)
+        availableSeparator = .separator()
+        menu.addItem(availableSeparator)
+
         // Live status row: Accessibility trust. Informational when granted; a one-click
         // shortcut to System Settings when it's missing. Refreshed in menuWillOpen.
         axStatusItem = NSMenuItem(title: "Accessibility: …", action: #selector(openAccessibility), keyEquivalent: "")
@@ -144,6 +165,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem.state = launchAtLoginEnabled ? .on : .off
         menu.addItem(loginItem)
 
+        automaticUpdatesItem = NSMenuItem(
+            title: "Check for Updates Automatically",
+            action: #selector(toggleAutomaticUpdates),
+            keyEquivalent: ""
+        )
+        automaticUpdatesItem.target = self
+        menu.addItem(automaticUpdatesItem)
+
         loggingItem = NSMenuItem(
             title: "Enable Diagnostic Logging",
             action: #selector(toggleLogging),
@@ -173,23 +202,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         about.target = self
 
-        // Where macOS apps put it: straight after About. Checks only when clicked.
+        // Where macOS apps put it: straight after About.
         updateItem = menu.addItem(
             withTitle: "Check for Updates…",
             action: #selector(checkForUpdates),
             keyEquivalent: ""
         )
         updateItem.target = self
-        updates.onBusyChange = { [weak self] busy in
-            self?.updateItem.isEnabled = !busy
-            self?.updateItem.title = busy ? "Checking for Updates…" : "Check for Updates…"
-        }
 
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "Quit Wend", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
 
         refreshStatus()   // set the initial status row before the menu is first shown
+        refreshUpdates()
         statusItem.menu = menu
     }
 
@@ -330,6 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Switch after fix:   \(onOff(controller.switchInputSourceAfterFix))
             Launch at Login:    \(onOff(launchAtLoginEnabled))
             Disk log (opt-in):  \(onOff(Log.isEnabled))
+            Automatic updates:  \(onOff(updates.isAutomatic)). \(updates.summary)
 
             -- Mac --
             macOS:              \(info.operatingSystemVersionString)
@@ -407,8 +434,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ])
     }
 
+    // MARK: - Updates
+
     @objc private func checkForUpdates() {
-        updates.check(current: Self.shortVersion)
+        updates.check()
+    }
+
+    @objc private func toggleAutomaticUpdates() {
+        updates.isAutomatic.toggle()   // calls refreshUpdates
+    }
+
+    @objc private func openAvailableRelease() {
+        updates.openAvailableRelease()
+    }
+
+    private func refreshUpdates() {
+        updateItem.isEnabled = !updates.isBusy
+        updateItem.title = updates.isBusy ? "Checking for Updates…" : "Check for Updates…"
+        automaticUpdatesItem.state = updates.isAutomatic ? .on : .off
+
+        let version = updates.available?.version
+        availableItem.isHidden = version == nil
+        availableSeparator.isHidden = version == nil
+        if let version { availableItem.title = "Wend \(version) Is Available…" }
+
+        if settingsWindowExists, settingsWindow.window?.isVisible == true { settingsWindow.refresh() }
     }
 
     @objc private func quit() {

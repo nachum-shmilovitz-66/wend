@@ -1,36 +1,101 @@
-// UpdateChecker (macOS): "Check for Updates…". Asks GitHub for the published releases, lets
-// KeyLayoutCore pick the newest one that carries a Mac installer, and says what it found.
-// It runs only when the user asks: Wend makes no network request on its own.
+// UpdateChecker (macOS): looks for a newer Wend on GitHub, by itself (at start and once a day,
+// unless the user turns that off) and whenever the user chooses "Check for Updates…".
+//
+// These checks are the only network requests Wend makes. Each one reads the public releases
+// list; nothing about the user or their text is sent, only Wend's version in the User-Agent.
+//
+// A check the user asked for always answers with an alert. An automatic one speaks up only for a
+// newer version, in a small panel that doesn't take the keyboard from whatever is being typed,
+// once per version. After that the menu row and the control-panel window keep showing it.
 
 import AppKit
 import KeyLayoutCore
 
 final class UpdateChecker {
-    /// Called with true when a check starts and false when it ends, so the menu item can say
-    /// it's busy and a second click can't start a second check.
-    var onBusyChange: (Bool) -> Void = { _ in }
-    private var isChecking = false
+    /// Called when a check starts or ends, a newer version turns up, or the switch changes.
+    var onChange: () -> Void = {}
 
-    private enum Outcome {
-        case status(UpdateStatus)
-        /// `reason` is shown to the user; `log` is the metadata-only form for the log.
-        case failed(reason: String, log: String)
-    }
+    /// True while a check the user asked for is running, so the menu item can say it's busy.
+    private(set) var isBusy = false
+    /// The newer release found by the last check that got an answer.
+    private(set) var available: AvailableRelease?
+
+    private let currentText: String
+    private var schedule: UpdateSchedule
+    private var isChecking = false
+    private var timer: Timer?
+    private let notice = UpdateNoticePanel()
+
+    private static let automaticKey = "automaticUpdateChecks"
+    private static let lastAnswerKey = "lastUpdateCheck"
+    private static let announcedKey = "announcedUpdateVersion"
 
     /// `current` is the running marketing version (CFBundleShortVersionString).
-    func check(current: String) {
-        guard !isChecking else { return }
-        guard let version = AppVersion(current) else {
+    init(current: String) {
+        currentText = current
+        schedule = UpdateSchedule(lastAnswer: UserDefaults.standard.object(forKey: Self.lastAnswerKey) as? Date)
+    }
+
+    /// The Settings switch. On by default.
+    var isAutomatic: Bool {
+        get { UserDefaults.standard.object(forKey: Self.automaticKey) as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.automaticKey)
+            Log.write("automatic update checks \(newValue ? "on" : "off")")
+            checkIfDue()
+            onChange()
+        }
+    }
+
+    /// When the last check was and whether it worked.
+    var summary: String {
+        schedule.summary { DateFormatter.localizedString(from: $0, dateStyle: .medium, timeStyle: .short) }
+    }
+
+    /// Check now, then look every quarter of an hour whether the next check is due. A short timer
+    /// rather than one of 24 hours, because timers stand still while the Mac sleeps.
+    func start() {
+        let timer = Timer(timeInterval: 15 * 60, repeats: true) { [weak self] _ in self?.checkIfDue() }
+        timer.tolerance = 60
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        checkIfDue()
+    }
+
+    private func checkIfDue() {
+        guard isAutomatic, !isChecking, schedule.isDue(at: Date()) else { return }
+        guard let version = AppVersion(currentText) else { return }   // `swift run`: nothing to compare
+        fetch(version)
+    }
+
+    /// The user asked.
+    func check() {
+        guard !isBusy else { return }
+        guard let version = AppVersion(currentText) else {
             Log.write("update check: this build has no version number")
             show(title: "Can't check for updates",
                  text: "This copy of Wend has no version number, so there is nothing to compare.",
                  offerReleasesPage: true)
             return
         }
+        isBusy = true
+        onChange()
+        // An automatic check already on its way answers this one too.
+        if !isChecking { fetch(version) }
+    }
 
+    /// Opens the page of the newer release.
+    func openAvailableRelease() {
+        guard let available else { return }
+        notice.close()
+        openOnGitHub(available.pageURL)
+    }
+
+    // MARK: - The check
+
+    private func fetch(_ version: AppVersion) {
         isChecking = true
-        onBusyChange(true)
-        Log.write("update check: asking GitHub, current=\(version)")
+        Log.write("update check: asking GitHub, current=\(version) \(isBusy ? "manual" : "automatic")")
 
         var request = URLRequest(url: URL(string: UpdateCheck.releasesAPI)!,
                                  cachePolicy: .reloadIgnoringLocalCacheData,
@@ -40,16 +105,12 @@ final class UpdateChecker {
 
         URLSession.shared.dataTask(with: request) { data, response, error in
             let outcome = Self.evaluate(version, data: data, response: response, error: error)
-            DispatchQueue.main.async {
-                self.isChecking = false
-                self.onBusyChange(false)
-                self.present(outcome, current: version)
-            }
+            DispatchQueue.main.async { self.finish(outcome, current: version) }
         }.resume()
     }
 
     private static func evaluate(_ current: AppVersion, data: Data?, response: URLResponse?,
-                                 error: Error?) -> Outcome {
+                                 error: Error?) -> UpdateOutcome {
         if let error = error as NSError? {
             return .failed(reason: error.localizedDescription,
                            log: "network error \(error.domain) \(error.code)")
@@ -57,48 +118,77 @@ final class UpdateChecker {
         guard let http = response as? HTTPURLResponse, let data else {
             return .failed(reason: "GitHub didn't answer.", log: "no response")
         }
-        guard http.statusCode == 200 else {
-            // Without signing in, GitHub allows 60 requests an hour from one address.
-            let limited = http.statusCode == 403 || http.statusCode == 429
-            return .failed(
-                reason: limited
-                    ? "GitHub is limiting how often it can be asked. Try again in an hour."
-                    : "GitHub answered with error \(http.statusCode).",
-                log: "HTTP \(http.statusCode)"
-            )
+        return UpdateCheck.outcome(httpStatus: http.statusCode, body: data,
+                                   current: current, platform: .macOS)
+    }
+
+    private func finish(_ outcome: UpdateOutcome, current: AppVersion) {
+        let userIsWaiting = isBusy
+        isChecking = false
+        isBusy = false
+
+        switch outcome {
+        case .failed(_, let log):
+            Log.write("update check failed: \(log)")
+            schedule.recordFailure(at: Date())   // not saved: it wasn't an answer
+        case .status(let status):
+            schedule.recordAnswer(at: Date())
+            UserDefaults.standard.set(schedule.lastAnswer, forKey: Self.lastAnswerKey)
+            if case .available(let release) = status { available = release } else { available = nil }
+            Log.write("update check: \(Self.logText(status))")
         }
-        do {
-            let latest = try UpdateCheck.latestRelease(in: data, for: .macOS)
-            return .status(UpdateCheck.status(current: current, latest: latest))
-        } catch {
-            return .failed(reason: "GitHub's answer couldn't be read.", log: "unreadable response")
+        onChange()
+
+        if userIsWaiting {
+            present(outcome, current: current)
+        } else if isAutomatic, let available {
+            announce(available, current: current)
         }
     }
 
-    private func present(_ outcome: Outcome, current: AppVersion) {
+    private static func logText(_ status: UpdateStatus) -> String {
+        switch status {
+        case .available(let release): return "available latest=\(release.version)"
+        case .upToDate(let release): return "up to date latest=\(release.version)"
+        case .aheadOfRelease(let release): return "newer than the latest release latest=\(release.version)"
+        case .noRelease: return "no release has a Mac installer"
+        }
+    }
+
+    // MARK: - What the user sees
+
+    private func announce(_ release: AvailableRelease, current: AppVersion) {
+        let announced = UserDefaults.standard.string(forKey: Self.announcedKey)
+        guard UpdateCheck.shouldAnnounce(release.version, lastAnnounced: announced) else { return }
+        markAnnounced(release)
+        notice.show(title: "Wend \(release.version) is available",
+                    text: "You have version \(current).") { [weak self] in self?.openAvailableRelease() }
+    }
+
+    private func markAnnounced(_ release: AvailableRelease) {
+        UserDefaults.standard.set(release.version.description, forKey: Self.announcedKey)
+    }
+
+    private func present(_ outcome: UpdateOutcome, current: AppVersion) {
         switch outcome {
-        case .failed(let reason, let log):
-            Log.write("update check failed: \(log)")
+        case .failed(let reason, _):
             show(title: "Couldn't check for updates", text: reason, offerReleasesPage: true)
 
         case .status(.available(let release)):
-            Log.write("update check: available latest=\(release.version)")
+            markAnnounced(release)
             offerDownload(release, current: current)
 
-        case .status(.upToDate(let release)):
-            Log.write("update check: up to date latest=\(release.version)")
+        case .status(.upToDate):
             show(title: "Wend is up to date",
                  text: "Version \(current) is the latest version.",
                  offerReleasesPage: false)
 
         case .status(.aheadOfRelease(let release)):
-            Log.write("update check: newer than the latest release latest=\(release.version)")
             show(title: "Wend is up to date",
                  text: "This is version \(current), newer than the latest release, \(release.version).",
                  offerReleasesPage: false)
 
         case .status(.noRelease):
-            Log.write("update check: no release has a Mac installer")
             show(title: "No Mac release found",
                  text: "None of Wend's published releases has a Mac installer.",
                  offerReleasesPage: true)
@@ -106,6 +196,7 @@ final class UpdateChecker {
     }
 
     private func offerDownload(_ release: AvailableRelease, current: AppVersion) {
+        notice.close()
         let alert = NSAlert()
         alert.messageText = "Wend \(release.version) is available"
         alert.informativeText = "You have version \(current)."
@@ -134,11 +225,9 @@ final class UpdateChecker {
         return alert.runModal()
     }
 
-    /// Opens a link from GitHub's answer in the browser, but only an https link on github.com:
-    /// the answer comes from the network, so nothing else in it gets opened.
     private func openOnGitHub(_ string: String) {
-        guard let url = URL(string: string), url.scheme == "https", url.host == "github.com" else {
-            Log.write("update check: refused to open a link outside github.com")
+        guard let url = UpdateCheck.trustedLink(string) else {
+            Log.write("update check: refused to open a link outside Wend's releases")
             return
         }
         NSWorkspace.shared.open(url)

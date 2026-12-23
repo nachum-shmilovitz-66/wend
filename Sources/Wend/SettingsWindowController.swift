@@ -16,6 +16,9 @@ final class SettingsWindowController: NSWindowController {
     var isTrusted: () -> Bool = { false }
     var isSwitchAfterFix: () -> Bool = { false }
     var isLoginEnabled: () -> Bool = { false }
+    var isAutomaticUpdates: () -> Bool = { false }
+    var updateSummary: () -> String = { "" }
+    var availableVersion: () -> String? = { nil }
     // Actions.
     var onFix: () -> Void = {}
     var onToggleSwitchAfterFix: () -> Void = {}
@@ -23,6 +26,8 @@ final class SettingsWindowController: NSWindowController {
     var onOpenAccessibility: () -> Void = {}
     var onAbout: () -> Void = {}
     var onCheckForUpdates: () -> Void = {}
+    var onToggleAutomaticUpdates: () -> Void = {}
+    var onOpenAvailable: () -> Void = {}
     var onQuit: () -> Void = {}
     var onFeedback: () -> Void = {}
 
@@ -31,6 +36,11 @@ final class SettingsWindowController: NSWindowController {
     private var axButton: NSButton!
     private var switchCheckbox: NSButton!
     private var loginCheckbox: NSButton!
+    private var updatesCheckbox: NSButton!
+    private var updatesStatus: NSTextField!
+    private var availableRow: NSStackView!
+    private var availableLabel: NSTextField!
+    private var stack: NSStackView!
 
     convenience init() {
         let window = NSWindow(
@@ -64,6 +74,12 @@ final class SettingsWindowController: NSWindowController {
         axButton.isHidden = trusted   // only offer the shortcut when action is needed
         switchCheckbox.state = isSwitchAfterFix() ? .on : .off
         loginCheckbox.state = isLoginEnabled() ? .on : .off
+        updatesCheckbox.state = isAutomaticUpdates() ? .on : .off
+        updatesStatus.stringValue = updateSummary()
+        let version = availableVersion()
+        availableRow.isHidden = version == nil
+        if let version { availableLabel.stringValue = "Wend \(version) is available" }
+        fitWindow()
     }
 
     // MARK: - UI
@@ -98,6 +114,16 @@ final class SettingsWindowController: NSWindowController {
         loginCheckbox = NSButton(checkboxWithTitle: "Launch at Login",
                                  target: self, action: #selector(toggleLogin))
 
+        updatesCheckbox = NSButton(checkboxWithTitle: "Check for Updates Automatically",
+                                   target: self, action: #selector(toggleAutomaticUpdates))
+        updatesStatus = label("", font: .systemFont(ofSize: 11))
+        updatesStatus.textColor = .secondaryLabelColor
+        // Shown only once a check has found a newer version.
+        availableLabel = label("", font: .systemFont(ofSize: 13, weight: .semibold))
+        availableRow = row([availableLabel, spacer(),
+                            smallButton("Open Release Page", action: #selector(openAvailable))])
+        availableRow.isHidden = true
+
         // Problem report / feedback + footer.
         let feedbackButton = NSButton(title: "Report a Problem…", target: self, action: #selector(feedback))
         feedbackButton.bezelStyle = .rounded
@@ -106,10 +132,12 @@ final class SettingsWindowController: NSWindowController {
         let quit = smallButton("Quit Wend", action: #selector(quit))
         let footer = row([updates, spacer(), about, quit])
 
-        let stack = NSStackView(views: [
-            title, hint, separator(), axRow, separator(),
-            fixButton, switchCheckbox, loginCheckbox, feedbackButton, separator(), footer,
+        stack = NSStackView(views: [
+            title, hint, availableRow, separator(), axRow, separator(),
+            fixButton, switchCheckbox, loginCheckbox, updatesCheckbox, updatesStatus,
+            feedbackButton, separator(), footer,
         ])
+        stack.setCustomSpacing(4, after: updatesCheckbox)
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
@@ -119,7 +147,7 @@ final class SettingsWindowController: NSWindowController {
         // Fixed content width — otherwise the single-line hint resists compression and stretches
         // the window very wide. The hint wraps to this width instead. 320 is what the footer's
         // three small buttons need (311 measured), so they don't overflow the row.
-        let contentWidth: CGFloat = 320
+        let contentWidth = Self.contentWidth
         hint.preferredMaxLayoutWidth = contentWidth
         hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -129,17 +157,29 @@ final class SettingsWindowController: NSWindowController {
             stack.widthAnchor.constraint(equalToConstant: contentWidth),
         ])
         // Full-width rows: hint wraps, separators span, the trailing buttons right-align.
-        for v in [hint, axRow, fixButton, feedbackButton, footer] as [NSView] {
+        for v in [hint, availableRow, axRow, fixButton, feedbackButton, footer] as [NSView] {
             v.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
         for s in stack.arrangedSubviews where (s as? NSBox)?.boxType == .separator {
             s.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         }
 
-        // Snug-fit the window to the content (width fixed above, height from the laid-out stack).
-        content.layoutSubtreeIfNeeded()
-        window.setContentSize(NSSize(width: contentWidth + 40, height: stack.fittingSize.height + 40))
+        fitWindow()
         window.center()
+    }
+
+    private static let contentWidth: CGFloat = 320
+
+    /// Snug-fit the window to the content: fixed width, height from the laid-out stack, which
+    /// changes when the "is available" row appears. The top edge stays where it is.
+    private func fitWindow() {
+        guard let window, let content = window.contentView else { return }
+        content.layoutSubtreeIfNeeded()
+        let size = NSSize(width: Self.contentWidth + 40, height: stack.fittingSize.height + 40)
+        guard content.frame.size != size else { return }
+        let top = window.frame.maxY
+        window.setContentSize(size)
+        window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
     }
 
     // MARK: - View helpers
@@ -190,6 +230,8 @@ final class SettingsWindowController: NSWindowController {
     @objc private func openAccessibility() { onOpenAccessibility(); refresh() }
     @objc private func about() { onAbout() }
     @objc private func checkForUpdates() { onCheckForUpdates() }
+    @objc private func toggleAutomaticUpdates() { onToggleAutomaticUpdates(); refresh() }
+    @objc private func openAvailable() { onOpenAvailable() }
     @objc private func quit() { onQuit() }
     @objc private func feedback() { onFeedback() }
 }

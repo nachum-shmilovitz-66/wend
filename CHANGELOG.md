@@ -2,6 +2,11 @@
 
 All notable changes to Wend. Newest first.
 
+## Unreleased
+
+- **Wend now checks for a new version by itself,** at start and once a day, and shows a notice that opens the release page. Turn it off with *Check for Updates Automatically*.
+- **Windows:** *Check for Updates…* is in the menu too.
+
 ## [1.2.10] — 2026-12-24
 
 - **Fixed: text typed in the wrong layout both ways is now fixed in one go.** `zt, adhtv ברקקמ` becomes `זאת שגיאה Screen`.

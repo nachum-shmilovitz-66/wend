@@ -16,16 +16,20 @@ let appTargets: [Target] = [
     // whether the focused element is a password field, which the Win32 style bit cannot do for
     // a browser or an Electron app.
     .target(name: "CWinUIA"),
+    // One HTTPS GET for the update check, over WinHTTP, so the package doesn't need
+    // FoundationNetworking and libcurl.
+    .target(name: "CWinHTTP"),
     // Windows tray app: platform shims (GetKeyboardLayoutList/ToUnicodeEx, ISpellChecker,
-    // IUIAutomation, clipboard, low-level keyboard hook) + UI.
+    // IUIAutomation, WinHTTP, clipboard, low-level keyboard hook) + UI.
     .executableTarget(
         name: "WendWin",
-        dependencies: ["KeyLayoutCore", "CWinSpell", "CWinUIA"],
+        dependencies: ["KeyLayoutCore", "CWinSpell", "CWinUIA", "CWinHTTP"],
         linkerSettings: [
             .linkedLibrary("User32"),
             .linkedLibrary("Shell32"),
             .linkedLibrary("Ole32"),
             .linkedLibrary("Advapi32"),
+            .linkedLibrary("Winhttp"),
             // A tray app has no console. /SUBSYSTEM:WINDOWS suppresses the console window a
             // SwiftPM executable would otherwise pop on every launch; mainCRTStartup keeps the
             // ordinary `main` entry point that main.swift compiles to. `--dump-layouts` gets a

@@ -25,6 +25,11 @@ private let messageFix = UINT(WM_APP + 1)
 private let messageTray = UINT(WM_APP + 2)
 /// Sent by a second launch to the copy already running.
 private let messageReopen = UINT(WM_APP + 3)
+/// An update check has ended. Carries nothing: UpdateChecker holds the outcome.
+private let messageUpdateChecked = UINT(WM_APP + 4)
+
+/// NIN_BALLOONUSERCLICK, a macro (WM_USER + 5) the importer drops.
+private let balloonClicked = UINT(WM_USER) + 5
 
 /// Accompanies every `messageFix`, and has to match for it to be acted on. Fresh each run and
 /// never leaves the process, so it is not something another process can arrive at. Same idea as
@@ -36,6 +41,10 @@ private let fixCookie = WPARAM.random(in: 1...WPARAM.max)
 /// so a fixed id would leave the delayed fix drivable by anything that could post one.
 private let fixDelayTimer = UINT_PTR.random(in: 1...UINT_PTR.max)
 
+/// Looks every quarter of an hour whether an update check is due. Posting one by hand achieves
+/// nothing, since the check itself decides, so a fixed id is fine. It can't be fixDelayTimer's.
+private let updateTimer: UINT_PTR = fixDelayTimer == 1 ? 2 : 1
+
 private enum Command: UINT {
     case fix = 1
     case switchAfterFix
@@ -43,6 +52,9 @@ private enum Command: UINT {
     case logging
     case report
     case about
+    case checkForUpdates
+    case automaticUpdates
+    case openUpdate
     case quit
 }
 
@@ -57,6 +69,9 @@ final class App {
     private var controller: FixController?
     private let hotkeys = HotkeyManager()
     private let reportWindow = ReportWindow()
+    private let updates = UpdateChecker()
+    /// Whether the balloon last shown was the update notice, so clicking another does nothing.
+    private var balloonOffersUpdate = false
     private let launchedAt = Date()
     private var trayIcon: NOTIFYICONDATAW?
     private var instanceMutex: HANDLE?
@@ -92,6 +107,14 @@ final class App {
         hotkeys.triggerMessage = messageFix
         hotkeys.triggerCookie = fixCookie
         hotkeys.start()
+
+        updates.targetWindow = window
+        updates.finishedMessage = messageUpdateChecked
+        updates.announce = { [weak self] title, text in
+            self?.showBalloon(title: title, text: text, offersUpdate: true)
+        }
+        SetTimer(window, updateTimer, 15 * 60 * 1000, nil)
+        updates.checkIfDue()
 
         return messageLoop()
     }
@@ -175,6 +198,14 @@ final class App {
             controller?.performFix()
             return 0
 
+        case UINT(WM_TIMER) where wParam == WPARAM(updateTimer):
+            updates.checkIfDue()
+            return 0
+
+        case messageUpdateChecked:
+            updates.finish()
+            return 0
+
         case UINT(WM_TIMER):
             guard wParam == fixDelayTimer else { return nil }
             KillTimer(window, fixDelayTimer)
@@ -200,6 +231,9 @@ final class App {
             let event = UINT(lParam & 0xFFFF)
             if event == UINT(WM_LBUTTONUP) || event == UINT(WM_RBUTTONUP) {
                 showMenu()
+            } else if event == balloonClicked, balloonOffersUpdate {
+                balloonOffersUpdate = false
+                updates.openAvailableRelease()
             }
             return 0
 
@@ -234,6 +268,15 @@ final class App {
 
         case .about:
             showAbout()
+
+        case .checkForUpdates:
+            updates.check()
+
+        case .automaticUpdates:
+            updates.isAutomatic.toggle()
+
+        case .openUpdate:
+            updates.openAvailableRelease()
 
         case .quit:
             quit()
@@ -281,8 +324,9 @@ final class App {
         trayIcon = nil
     }
 
-    private func showBalloon(title: String, text: String) {
+    private func showBalloon(title: String, text: String, offersUpdate: Bool = false) {
         guard var data = trayIcon else { return }
+        balloonOffersUpdate = offersUpdate
         data.uFlags = UINT(NIF_INFO)
         setWideField(&data.szInfoTitle, title)
         setWideField(&data.szInfo, text)
@@ -314,16 +358,25 @@ final class App {
         guard let window, let controller, let menu = CreatePopupMenu() else { return }
         defer { DestroyMenu(menu) }
 
+        // Only once a check has found a newer version. First, so it can't be missed.
+        if let version = updates.available?.version {
+            append(menu, .openUpdate, "Wend \(version) Is Available: Open Release Page…")
+            appendSeparator(menu)
+        }
         append(menu, .fix, "Fix Selection  (Shift Shift)")
         appendSeparator(menu)
         append(menu, .switchAfterFix, "Switch Layout After Fix",
                checked: controller.switchInputSourceAfterFix)
         append(menu, .launchAtLogin, "Launch at Login", checked: LaunchAtLogin.isEnabled)
+        append(menu, .automaticUpdates, "Check for Updates Automatically", checked: updates.isAutomatic)
         append(menu, .logging, "Enable Diagnostic Logging", checked: Log.isEnabled)
         append(menu, .report, "Report a Problem…")
         appendSeparator(menu)
         // No version on this row: the About box shows it, and reports carry it too.
         append(menu, .about, "About Wend")
+        append(menu, .checkForUpdates, updates.isBusy ? "Checking for Updates…" : "Check for Updates…",
+               enabled: !updates.isBusy)
+        appendNote(menu, updates.summary)
         appendSeparator(menu)
         append(menu, .quit, "Quit Wend")
 
@@ -348,9 +401,16 @@ final class App {
         PostMessageW(window, UINT(WM_NULL), 0, 0)
     }
 
-    private func append(_ menu: HMENU, _ command: Command, _ title: String, checked: Bool = false) {
+    private func append(_ menu: HMENU, _ command: Command, _ title: String, checked: Bool = false,
+                        enabled: Bool = true) {
         let flags = UINT(MF_STRING) | UINT(checked ? MF_CHECKED : MF_UNCHECKED)
+            | UINT(enabled ? MF_ENABLED : MF_GRAYED)
         _ = withWide(title) { AppendMenuW(menu, flags, UINT_PTR(command.rawValue), $0) }
+    }
+
+    /// A greyed row that only says something.
+    private func appendNote(_ menu: HMENU, _ text: String) {
+        _ = withWide(text) { AppendMenuW(menu, UINT(MF_STRING) | UINT(MF_GRAYED), 0, $0) }
     }
 
     private func appendSeparator(_ menu: HMENU) {
@@ -416,6 +476,7 @@ final class App {
             Switch after fix:   \(onOff(controller?.switchInputSourceAfterFix ?? false))
             Launch at Login:    \(onOff(LaunchAtLogin.isEnabled))
             Disk log (opt-in):  \(onOff(Log.isEnabled))
+            Automatic updates:  \(onOff(updates.isAutomatic)). \(updates.summary)
 
             -- Windows --
             Windows:            \(windowsVersion()) (\(architecture))
