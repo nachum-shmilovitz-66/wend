@@ -5,6 +5,8 @@ the English layout was active, so you got `akuo` — select it, double-tap **Shi
 becomes `שלום`. Works for **any** language you have installed (Hebrew, Arabic, German, …) with
 no per-language code: it reads your actual system layouts at runtime.
 
+A selection can be wrong both ways at once: `akuo יקךךם` becomes `שלום hello`.
+
 Release history is in [CHANGELOG.md](CHANGELOG.md); downloads are on the
 [Releases page](https://github.com/nachum-shmilovitz-66/wend/releases).
 
@@ -17,6 +19,8 @@ shared; everything that touches the OS is written twice, once per platform.
   - `LayoutTable` — physical-key ↔ character map for one layout.
   - `LayoutMapper` — re-map text as if the same keys were pressed under another layout.
   - `LayoutDetector` — pick the conversion that produces the most real words.
+  - `MixedDirections` — convert each part of a selection that is wrong both ways.
+  - `LostCapitals` — put back capitals the source layout can't type (Shift+S on Hebrew).
   - `WordValidator` — protocol; "is this a real word in language X?".
 - **`Wend`** (macOS app)
   - `InputSourceProvider` — reads installed layouts via TIS + `UCKeyTranslate`.

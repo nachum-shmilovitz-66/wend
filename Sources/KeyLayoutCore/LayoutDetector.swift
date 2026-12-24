@@ -16,6 +16,8 @@ public struct ConversionDecision: Sendable {
     public enum Reason: String, Sendable {
         /// The best conversion cleared every bar.
         case accepted
+        /// The text was wrong in both directions, and each part was converted its own way.
+        case mixed
         /// Nothing reads as a word in any installed language, so the forced rule decided.
         case scoreless
         /// No letters to judge (empty, whitespace, digits, punctuation).
@@ -45,8 +47,9 @@ public struct LayoutDetector {
     /// Minimum valid-word ratio for a conversion to be offered at all.
     public let threshold: Double
 
+    /// Make one per fix: dictionary answers are remembered for the detector's lifetime.
     public init(validator: WordValidator, threshold: Double = 0.5) {
-        self.validator = validator
+        self.validator = CachingValidator(validator)
         self.threshold = threshold
     }
 
@@ -109,6 +112,13 @@ public struct LayoutDetector {
             }
         }
 
+        // Wrong both ways in one selection (WND-38): no single direction can fix that, so it wins
+        // only when converting each part its own way reads better than any one of them.
+        if let mixed = mixedConversion(of: text, layouts: layouts), mixed.score > (best?.score ?? 0),
+           mixed.score > originalScore {
+            return decision(mixed, .mixed, original: originalScore, best: mixed.score)
+        }
+
         // Nothing in the text reads as a word in any installed language, so the dictionary has
         // no evidence either way and the threshold has nothing to measure. Declining here is
         // what made the fix appear dead on words no dictionary carries — a proper noun or its
@@ -143,7 +153,7 @@ public struct LayoutDetector {
         guard score >= originalScore else {
             return decision(nil, .worseThanOriginal, original: originalScore, best: score)
         }
-        return decision(candidate, .accepted, original: originalScore, best: score)
+        return decision(restoringCapitals(candidate), .accepted, original: originalScore, best: score)
     }
 
     /// Best conversion ignoring the dictionary entirely — for when the user insists the text
@@ -181,11 +191,22 @@ public struct LayoutDetector {
                 }
             }
         }
-        return best
+        return best.map(restoringCapitals)
+    }
+
+    /// The candidate with capitals its source layout couldn't type put back.
+    private func restoringCapitals(_ candidate: ConversionCandidate) -> ConversionCandidate {
+        let restored = LostCapitals.restore(
+            in: candidate.converted, from: candidate.source, to: candidate.target, validator: validator
+        )
+        guard restored != candidate.converted else { return candidate }
+        return ConversionCandidate(
+            source: candidate.source, target: candidate.target, converted: restored, score: candidate.score
+        )
     }
 
     /// Fraction of tokens recognized as words in `language`.
-    private func validRatio(_ tokens: [String], language: String) -> Double {
+    func validRatio(_ tokens: [String], language: String) -> Double {
         guard !tokens.isEmpty else { return 0 }
         var valid = 0
         for token in tokens where validator.isValidWord(token, language: language) {

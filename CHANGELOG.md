@@ -2,6 +2,13 @@
 
 All notable changes to Wend. Newest first.
 
+## [1.2.10] — 2026-12-24
+
+- **Fixed: text typed in the wrong layout both ways is now fixed in one go.** `zt, adhtv ברקקמ` becomes `זאת שגיאה Screen`.
+- **Capitals the Hebrew layout can't type are put back** when only one letter fits: `ברקקמ` becomes `Screen`, not `creen`.
+
+**Windows:** no new build in this release; the download remains 1.2.9.
+
 ## [1.2.9] — 2026-09-28
 
 - **Check for Updates…** in the menu, under About Wend. It checks only when you choose it.
@@ -96,6 +103,7 @@ Privacy & security hardening (from a full security review).
 - Signed with Developer ID and notarized; ships as a `.pkg` installer.
 - Requirements: Apple Silicon, macOS 13+.
 
+[1.2.10]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.2.10
 [1.2.9]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.2.9
 [1.2.8]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.2.8
 [1.2.7]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.2.7

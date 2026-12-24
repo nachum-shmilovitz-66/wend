@@ -10,6 +10,7 @@
 
 import AppKit
 import KeyLayoutCore
+import NaturalLanguage
 
 final class SpellWordValidator: WordValidator {
     private let checker = NSSpellChecker.shared
@@ -32,6 +33,19 @@ final class SpellWordValidator: WordValidator {
         let capitalized = word.prefix(1).uppercased() + word.dropFirst()
         guard capitalized != word else { return false }
         return spelledCorrectly(capitalized, language: language)
+    }
+
+    /// Which of two real words belongs next to `neighbor`, from the system's word embeddings.
+    /// On-device, and only for the languages macOS ships them for (not Hebrew).
+    func prefers(_ candidate: String, over word: String, near neighbor: String, language: String) -> Bool {
+        guard let embedding = NLEmbedding.wordEmbedding(for: NLLanguage(language)) else { return false }
+        let near = neighbor.lowercased(), longer = candidate.lowercased(), shorter = word.lowercased()
+        guard [near, longer, shorter].allSatisfy(embedding.contains) else { return false }
+        // Unrelated words sit within a few hundredths of each other ("screen hot" / "screen
+        // shot"), so a smaller lead than this says nothing.
+        let clearLead = 0.1
+        return embedding.distance(between: near, and: shorter)
+            - embedding.distance(between: near, and: longer) > clearLead
     }
 
     /// A correctly-spelled word yields no misspelling range (location == NSNotFound).
