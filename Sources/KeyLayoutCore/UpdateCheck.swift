@@ -18,10 +18,10 @@ public struct AppVersion: Comparable, CustomStringConvertible, Sendable {
         var text = string.trimmingCharacters(in: .whitespaces)
         if text.hasPrefix("v") || text.hasPrefix("V") { text.removeFirst() }
         let pieces = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard !pieces.isEmpty else { return nil }
+        guard (1...4).contains(pieces.count) else { return nil }
         var parts: [Int] = []
         for piece in pieces {
-            guard !piece.isEmpty, piece.allSatisfy(\.isASCII), let n = Int(piece), n >= 0 else { return nil }
+            guard !piece.isEmpty, piece.allSatisfy({ ("0"..."9").contains($0) }), let n = Int(piece) else { return nil }
             parts.append(n)
         }
         self.parts = parts

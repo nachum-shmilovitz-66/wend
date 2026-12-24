@@ -34,6 +34,9 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertNil(AppVersion(""))
         XCTAssertNil(AppVersion("1..2"))
         XCTAssertNil(AppVersion("1.2.8-beta"))
+        XCTAssertNil(AppVersion("v+9.0"))
+        XCTAssertNil(AppVersion("1.2.3.4.5"))
+        XCTAssertEqual(AppVersion("1.2.8.1")?.parts, [1, 2, 8, 1])
     }
 
     /// Numeric, not text: 1.2.10 is newer than 1.2.9, and a missing part counts as zero.

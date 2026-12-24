@@ -16,6 +16,9 @@ Wend looks for a new version at start and once a day, and tells you when there i
 off with **Check for Updates Automatically**; **Check for Updates…** checks whenever you like.
 Nothing is downloaded or installed until you do it yourself.
 
+This is new in 1.3.0 on macOS. The Windows download, 1.2.9, doesn't have it yet and makes no network
+requests.
+
 Those checks are the only network requests Wend makes. Each one reads this repository's public
 release list from GitHub, which sees your IP address and Wend's version, as with any download.
 Nothing you type or select is ever sent.
@@ -63,7 +66,7 @@ The manifest picks the app by host OS, so each platform builds only its own laye
 
 ```sh
 swift build
-swift test                       # 41 Core unit tests, no system dependency
+swift test                       # Core unit tests, no system dependency
 swift run Wend --dump-layouts    # diagnostic: your live layouts, dictionaries + a sample fix
 ```
 

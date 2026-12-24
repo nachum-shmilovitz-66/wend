@@ -5,10 +5,12 @@
 import Foundation
 
 /// When the next automatic check is due: at every start, then a day after GitHub last answered.
-/// A check that got no answer is tried again after an hour, and never counts as the day's check.
+/// A check that got no answer is tried again soon, since at login the network is often not up yet,
+/// and never counts as the day's check.
 public struct UpdateSchedule: Equatable, Sendable {
     public static let checkInterval: TimeInterval = 24 * 60 * 60
-    public static let retryInterval: TimeInterval = 60 * 60
+    /// Less than the 15 minutes between the platform layers' looks, so the next look retries.
+    public static let retryInterval: TimeInterval = 10 * 60
 
     /// When GitHub last answered. This is what the platform layer saves between runs.
     public private(set) var lastAnswer: Date?

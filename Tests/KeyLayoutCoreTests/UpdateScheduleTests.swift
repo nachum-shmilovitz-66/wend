@@ -25,12 +25,12 @@ final class UpdateScheduleTests: XCTestCase {
         XCTAssertTrue(schedule.isDue(at: after(hours: 24)))
     }
 
-    func testFailureIsRetriedInAnHourAndKeepsTheLastAnswer() {
+    func testFailureIsRetriedSoonAndKeepsTheLastAnswer() {
         var schedule = UpdateSchedule(lastAnswer: start)
         schedule.recordFailure(at: after(hours: 30))
         XCTAssertEqual(schedule.lastAnswer, start)
-        XCTAssertFalse(schedule.isDue(at: after(hours: 30.9)))
-        XCTAssertTrue(schedule.isDue(at: after(hours: 31)))
+        XCTAssertFalse(schedule.isDue(at: after(hours: 30.1)))
+        XCTAssertTrue(schedule.isDue(at: after(hours: 30.25)))
     }
 
     func testAnswerClearsAFailure() {

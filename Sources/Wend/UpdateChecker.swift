@@ -93,6 +93,14 @@ final class UpdateChecker {
 
     // MARK: - The check
 
+    /// No cookies or cache, and an end to the whole request: the request's own timeout only
+    /// covers silence, and a check that never ended would block every later one.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 30
+        return URLSession(configuration: configuration)
+    }()
+
     private func fetch(_ version: AppVersion) {
         isChecking = true
         Log.write("update check: asking GitHub, current=\(version) \(isBusy ? "manual" : "automatic")")
@@ -102,8 +110,10 @@ final class UpdateChecker {
                                  timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Wend/\(version) (macOS)", forHTTPHeaderField: "User-Agent")
+        // Otherwise URLSession sends the user's own languages.
+        request.setValue("en", forHTTPHeaderField: "Accept-Language")
 
-        URLSession.shared.dataTask(with: request) { data, response, error in
+        Self.session.dataTask(with: request) { data, response, error in
             let outcome = Self.evaluate(version, data: data, response: response, error: error)
             DispatchQueue.main.async { self.finish(outcome, current: version) }
         }.resume()

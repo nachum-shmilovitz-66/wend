@@ -2,10 +2,11 @@
 
 All notable changes to Wend. Newest first.
 
-## Unreleased
+## [1.3.0] — 2026-12-24
 
 - **Wend now checks for a new version by itself,** at start and once a day, and shows a notice that opens the release page. Turn it off with *Check for Updates Automatically*.
-- **Windows:** *Check for Updates…* is in the menu too.
+
+**Windows:** no new build in this release; the download remains 1.2.9.
 
 ## [1.2.10] — 2026-12-24
 
@@ -108,6 +109,7 @@ Privacy & security hardening (from a full security review).
 - Signed with Developer ID and notarized; ships as a `.pkg` installer.
 - Requirements: Apple Silicon, macOS 13+.
 
+[1.3.0]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.3.0
 [1.2.10]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.2.10
 [1.2.9]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.2.9
 [1.2.8]: https://github.com/nachum-shmilovitz-66/wend/releases/tag/v1.2.8
