@@ -2,16 +2,15 @@
 
 ## Issue tracking
 
-Work items live in **Jira**, project **WND**, at `nachum-shmilovitz.atlassian.net`
-(the `atlassian-private` account — never the work instance).
+Work items live in **GitHub Issues** in this repository, since 2026-12-24:
+https://github.com/nachum-shmilovitz-66/wend/issues. Don't create new tickets in Jira.
 
-GitHub holds **code and releases only**. Its Issues tab is intentionally unused: two
-trackers means every bug gets filed twice or drifts out of sync. One tracker, and it is
-Jira.
+The repository is public, so keep private details out of issues: names of computers, user
+accounts, local paths, and anything not announced yet.
 
-The link between the two is the issue key in the commit subject:
+The link between the two is the issue number in the commit subject:
 
-    WND-18 Add force-convert on repeat trigger
+    Add force-convert on repeat trigger (#18)
 
 A `commit-msg` hook enforces this. Enable it once per clone:
 
@@ -19,10 +18,11 @@ A `commit-msg` hook enforces this. Enable it once per clone:
 
 Merges, reverts and `fixup!`/`squash!` commits are exempt; `--no-verify` bypasses it.
 
-If the *GitHub for Jira* app is connected on the Atlassian side, smart-commit actions
-also apply — `WND-18 #close ...` transitions the ticket when the commit is pushed.
+`WND-n` in older commits, the changelog and the docs is the ticket's number in the earlier Jira
+project, and the hook still accepts it. Most tickets open on 2026-12-24 were copied to
+GitHub with that number in the title, for example "[WND-40] …"; the others are only in Jira.
 
-Close the loop after a fix: update the ticket, and name the commit and released version
+Close the loop after a fix: update the issue, and name the commit and released version
 in it.
 
 ## Releases

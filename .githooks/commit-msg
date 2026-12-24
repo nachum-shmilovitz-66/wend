@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Require a Jira issue key in the commit subject, so every change on this repo is
-# traceable to a ticket in project WND. Items live in Jira; GitHub holds code and
-# releases only — without the key in the message there is no link between them.
+# Require an issue number in the commit subject, so every change on this repo is
+# traceable to a GitHub issue (#12). The numbers of the earlier Jira project (WND-12)
+# are still accepted, because older work refers to them.
 #
 # Enabled per clone with:  git config core.hooksPath .githooks
 # Bypass once with:        git commit --no-verify
@@ -16,24 +16,20 @@ case "$SUBJECT" in
     Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
 esac
 
-if printf '%s' "$SUBJECT" | grep -qE '\bWND-[0-9]+\b'; then
+if printf '%s' "$SUBJECT" | grep -qE '\bWND-[0-9]+\b|(^|[^[:alnum:]])#[0-9]+\b'; then
     exit 0
 fi
 
 cat >&2 <<EOF
-commit-msg: no Jira issue key in the subject.
+commit-msg: no issue number in the subject.
 
   subject: $SUBJECT
 
-Name the WND ticket this change belongs to, e.g.
+Name the GitHub issue this change belongs to, e.g.
 
-  WND-18 Add force-convert on repeat trigger
+  Add force-convert on repeat trigger (#18)
 
-With the "GitHub for Jira" app connected, smart-commit actions work too:
-
-  WND-18 #close Add force-convert on repeat trigger
-
-If this change genuinely has no ticket, file one — or bypass with:
+If this change genuinely has no issue, open one — or bypass with:
 
   git commit --no-verify
 EOF
